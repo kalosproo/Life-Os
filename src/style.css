@@ -133,6 +133,7 @@ button:disabled { cursor: default; opacity: .62; }
 @media (max-width: 600px) {
   .life-chart { min-width: 0; height: clamp(165px, 44vw, 235px); }
   .life-axis-label { font-size: 30px; }
+  .life-adjacent-tick { display: none; }
   .et-chip-row {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));

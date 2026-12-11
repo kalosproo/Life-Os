@@ -452,7 +452,7 @@ export default function EmotionTracker() {
                 ))}
 
                 {tickDays.map(d => (
-                  <text key={d} x={xForDay(d, total)} y={VB_H - PAD_B + 20} textAnchor="middle" className="life-axis-label" fontSize={13} style={styles.axisLabel}>{d}</text>
+                  <text key={d} x={xForDay(d, total)} y={VB_H - PAD_B + 30} textAnchor="middle" className={d === total - 1 ? "life-axis-label life-adjacent-tick" : "life-axis-label"} fontSize={13} style={styles.axisLabel}>{d}</text>
                 ))}
 
                 {days.map(d => {
