@@ -75,15 +75,6 @@ function buildSmoothPath(points) {
   return d;
 }
 
-function buildAreaPath(points) {
-  if (points.length < 2) return '';
-  const baseline = PAD_T + CHART_H;
-  const linePath = buildSmoothPath(points);
-  const first = points[0];
-  const last = points[points.length - 1];
-  return `${linePath} L ${last.x} ${baseline} L ${first.x} ${baseline} Z`;
-}
-
 function groupConsecutive(days, entries) {
   const segments = [];
   let current = [];
@@ -399,17 +390,12 @@ export default function EmotionTracker() {
                 aria-label={`Emotion ratings for ${MONTH_NAMES[month]} ${year}`}
                 preserveAspectRatio="xMidYMid meet"
               >
-                <defs>
-                  <linearGradient id="mood-area" x2="0%" y2="100%">
-                    <stop stopColor="#a6f4d1" stopOpacity="0.24" />
-                    <stop offset="1" stopColor="#a6f4d1" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
                 {selectedX !== null && (
                   <rect
                     x={selectedX - bandWidth / 2} y={PAD_T}
                     width={bandWidth} height={CHART_H}
-                    fill="#202d2a"
+                    fill="none"
+                    stroke="#FFFFFF" strokeOpacity={0.28} strokeDasharray="3 4"
                   />
                 )}
 
@@ -433,7 +419,7 @@ export default function EmotionTracker() {
                   </g>
                 ))}
 
-                <rect x={PAD_L} y={PAD_T} width={CHART_W} height={CHART_H} fill="none" stroke="#475451" strokeWidth={1} />
+                <rect x={PAD_L} y={PAD_T} width={CHART_W} height={CHART_H} fill="none" stroke="#565656" strokeWidth={1} />
 
                 {isCurrentMonth && (
                   <line
@@ -450,24 +436,11 @@ export default function EmotionTracker() {
                   </>
                 )}
 
-                {segments.map((seg, i) => {
-                  const points = seg.map(d => ({ x: xForDay(d, total), y: yForRating(entryRating(entries[d])) }));
-                  if (points.length < 2) return null;
-                  return (
-                    <path
-                      key={`area${i}`}
-                      d={buildAreaPath(points)}
-                      fill="url(#mood-area)"
-                      stroke="none"
-                    />
-                  );
-                })}
-
                 {segments.map((seg, i) => (
                   <path
                     key={i}
                     d={buildSmoothPath(seg.map(d => ({ x: xForDay(d, total), y: yForRating(entryRating(entries[d])) })))}
-                    fill="none" stroke="#a6f4d1" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
+                    fill="none" stroke="#ffffff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
                   />
                 ))}
 
@@ -484,8 +457,8 @@ export default function EmotionTracker() {
                       key={d}
                       cx={xForDay(d, total)} cy={y}
                       r={isSelected ? 6.5 : hasEntry ? 4 : 3}
-                      fill={hasEntry ? '#a6f4d1' : '#171e20'}
-                      stroke={isSelected ? "#a6f4d1" : "#637773"}
+                      fill={hasEntry ? '#ffffff' : '#000000'}
+                      stroke={isSelected ? "#ffffff" : "#9a9a9a"}
                       strokeWidth={hasEntry ? 0 : 1.5}
                     />
                   );
@@ -493,7 +466,7 @@ export default function EmotionTracker() {
 
                 {selectedX !== null && selectedY !== null && (
                   <g>
-                    <rect x={selectedX - 14} y={selectedY - 28} width={28} height={20} rx={5} fill="#a6f4d1" />
+                    <rect x={selectedX - 14} y={selectedY - 28} width={28} height={20} rx={5} fill="#ffffff" />
                     <text x={selectedX} y={selectedY - 14} textAnchor="middle" style={styles.chipLabel}>
                       {entryRating(entries[selectedDay])}
                     </text>
@@ -580,6 +553,6 @@ export default function EmotionTracker() {
 }
 
 const styles = {
-  axisLabel: { fontSize: 13, fill: '#a6b4b1', fontWeight: 500, fontFamily: 'system-ui, sans-serif' },
-  chipLabel: { fontSize: 12, fill: '#10241b', fontWeight: 700, fontFamily: 'system-ui, sans-serif' },
+  axisLabel: { fontSize: 13, fill: '#bfbfbf', fontWeight: 500, fontFamily: 'system-ui, sans-serif' },
+  chipLabel: { fontSize: 12, fill: '#000000', fontWeight: 700, fontFamily: 'system-ui, sans-serif' },
 };
