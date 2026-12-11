@@ -13,6 +13,8 @@ const PAD_B = 46;
 const CHART_W = VB_W - PAD_L - PAD_R;
 const CHART_H = VB_H - PAD_T - PAD_B;
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -105,6 +107,7 @@ export default function EmotionTracker() {
   const [exporting, setExporting] = useState(false);
   const svgRef = useRef(null);
   const chipRefs = useRef({});
+  const editorRef = useRef(null);
   const hasUserEditedRef = useRef(false);
 
   const total = daysInMonth(year, month);
@@ -176,8 +179,12 @@ export default function EmotionTracker() {
 
   useEffect(() => {
     if (selectedDay === null) return;
-    const el = chipRefs.current[selectedDay];
-    if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    if (window.matchMedia('(max-width: 600px)').matches) {
+      editorRef.current?.scrollIntoView({ behavior, block: 'nearest' });
+    } else {
+      chipRefs.current[selectedDay]?.scrollIntoView({ behavior, inline: 'center', block: 'nearest' });
+    }
   }, [selectedDay]);
 
   const goPrev = useCallback(() => {
@@ -388,7 +395,7 @@ export default function EmotionTracker() {
                 className="life-chart"
                 role="img"
                 aria-label={`Emotion ratings for ${MONTH_NAMES[month]} ${year}`}
-                preserveAspectRatio="xMidYMid meet"
+                preserveAspectRatio="none"
               >
                 {selectedX !== null && (
                   <rect
@@ -415,7 +422,7 @@ export default function EmotionTracker() {
                       y1={yForRating(r)} y2={yForRating(r)}
                       stroke="#FFFFFF" strokeOpacity={r === 1 || r === 10 ? 0.25 : 0.08}
                     />
-                    <text x={PAD_L - 10} y={yForRating(r) + 3} textAnchor="end" style={styles.axisLabel}>{r}</text>
+                    <text x={PAD_L - 10} y={yForRating(r) + 3} textAnchor="end" className="life-axis-label" fontSize={13} style={styles.axisLabel}>{r}</text>
                   </g>
                 ))}
 
@@ -445,7 +452,7 @@ export default function EmotionTracker() {
                 ))}
 
                 {tickDays.map(d => (
-                  <text key={d} x={xForDay(d, total)} y={VB_H - PAD_B + 20} textAnchor="middle" style={styles.axisLabel}>{d}</text>
+                  <text key={d} x={xForDay(d, total)} y={VB_H - PAD_B + 20} textAnchor="middle" className="life-axis-label" fontSize={13} style={styles.axisLabel}>{d}</text>
                 ))}
 
                 {days.map(d => {
@@ -477,7 +484,8 @@ export default function EmotionTracker() {
             </div>
 
             <div className="life-label life-day-label">Choose a day</div>
-            <div className="et-chip-row">
+            <div className="et-chip-row" style={{ '--first-day-column': new Date(year, month, 1).getDay() + 1 }}>
+              {WEEKDAYS.map(day => <span key={day} className="life-weekday" aria-hidden="true">{day}</span>)}
               {days.map(d => {
                 const hasEntry = entries[d] !== undefined;
                 const isSelected = selectedDay === d;
@@ -504,7 +512,7 @@ export default function EmotionTracker() {
               <div><strong>{loading ? '—' : avg ?? '—'}<small> / 10</small></strong><span>Average mood</span></div>
             </section>
 
-            <section className="life-card life-editor" aria-labelledby="check-in-heading">
+            <section ref={editorRef} className="life-card life-editor" aria-labelledby="check-in-heading">
               <h2 id="check-in-heading">Daily check-in</h2>
               {selectedDay === null ? (
                 <div className="life-placeholder">Choose a day to record a rating or add a note.</div>
@@ -553,6 +561,6 @@ export default function EmotionTracker() {
 }
 
 const styles = {
-  axisLabel: { fontSize: 13, fill: '#bfbfbf', fontWeight: 500, fontFamily: 'system-ui, sans-serif' },
+  axisLabel: { fill: '#bfbfbf', fontWeight: 500, fontFamily: 'system-ui, sans-serif' },
   chipLabel: { fontSize: 12, fill: '#000000', fontWeight: 700, fontFamily: 'system-ui, sans-serif' },
 };

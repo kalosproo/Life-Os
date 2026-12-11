@@ -92,6 +92,7 @@ button:disabled { cursor: default; opacity: .62; }
 .et-fade { transition: opacity 180ms ease; overflow-x: auto; scrollbar-width: thin; }
 .life-chart { display: block; width: 100%; min-width: 510px; height: auto; }
 .life-day-label { margin-top: 12px; }
+.life-weekday { display: none; }
 .et-chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 5px 4px 12px; scrollbar-width: thin; }
 .et-chip { flex: 0 0 38px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .et-chip[aria-current="date"] { border-color: #bfbfbf; }
@@ -129,10 +130,33 @@ button:disabled { cursor: default; opacity: .62; }
 @media (max-width: 900px) {
   .life-dashboard { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 600px) {
+  .life-chart { min-width: 0; height: clamp(165px, 44vw, 235px); }
+  .life-axis-label { font-size: 30px; }
+  .et-chip-row {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+    overflow: visible;
+    padding: 4px 0 0;
+  }
+  .life-weekday {
+    display: block;
+    text-align: center;
+    color: var(--muted);
+    font-size: 11px;
+    padding-bottom: 4px;
+  }
+  .et-chip:first-of-type { grid-column-start: var(--first-day-column); }
+  .et-chip { min-width: 0; min-height: 44px; padding: 0; }
+  .et-nav-btn, .et-close-btn, .et-login-btn, .et-export-btn { min-height: 44px; }
+  .et-nav-btn, .et-close-btn { min-width: 44px; }
+  .life-editor { scroll-margin-bottom: 20px; }
+}
 @media (max-width: 540px) {
   .life-topbar { min-height: 72px; align-items: flex-start; padding: 14px 0; }
   .life-account { flex-direction: column-reverse; align-items: flex-end; gap: 6px; text-align: right; }
-  .life-intro { align-items: start; flex-direction: column; gap: 18px; }
+  .life-intro { align-items: start; flex-direction: column; gap: 14px; padding: 30px 0 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .et-fade { transition: none; }
