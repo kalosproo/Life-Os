@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { deleteField, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { deleteField, doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase';
 import BlackBoxCard from './BlackBoxCard';
 
@@ -121,36 +121,55 @@ export default function EmotionTracker() {
 
   useEffect(() => {
     if (!authReady) return undefined;
-    let cancelled = false;
     setLoading(true);
     setSelectedDay(null);
-    dirtyDaysRef.current = new Set();
-    (async () => {
-      try {
-        if (user) {
-          const snap = await getDoc(doc(db, 'users', user.uid, 'emotionMonths', monthKey(year, month)));
-          if (!cancelled) {
-            setEntries(snap.exists() ? normalizeEntries(snap.data().entries) : {});
-            setSyncStatus('Synced ✓');
-          }
-        } else {
-          const raw = window.localStorage.getItem(localMonthKey(year, month));
-          if (!cancelled) {
-            setEntries(raw ? normalizeEntries(JSON.parse(raw)) : {});
-            setSyncStatus('Saved on this device');
-          }
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setEntries({});
-          console.error('Failed to load emotion month from storage', e);
-          setSyncStatus(`Sync failed: ${e.code || e.message || 'load-failed'}`);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
+    const dirtyDays = new Set();
+    dirtyDaysRef.current = dirtyDays;
+
+    if (user) {
+      setEntries({});
+      setSyncStatus('Connecting…');
+      return onSnapshot(
+        doc(db, 'users', user.uid, 'emotionMonths', monthKey(year, month)),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          const syncedEntries = snapshot.exists() ? normalizeEntries(snapshot.data().entries) : {};
+          // Keep edits that are still waiting for the debounced write.
+          const unsavedDays = [...dirtyDays];
+          setEntries(current => {
+            const next = { ...syncedEntries };
+            for (const day of unsavedDays) {
+              if (current[day] === undefined) delete next[day];
+              else next[day] = current[day];
+            }
+            return next;
+          });
+          setSyncStatus(
+            snapshot.metadata.hasPendingWrites || unsavedDays.length ? 'Syncing…'
+              : snapshot.metadata.fromCache ? 'Waiting for connection…' : 'Synced ✓',
+          );
+          setLoading(false);
+        },
+        (error) => {
+          console.error('Failed to listen for mood updates', error);
+          setSyncStatus(`Sync failed: ${error.code || error.message || 'listen-failed'}`);
+          setLoading(false);
+        },
+      );
+    }
+
+    try {
+      const raw = window.localStorage.getItem(localMonthKey(year, month));
+      setEntries(raw ? normalizeEntries(JSON.parse(raw)) : {});
+      setSyncStatus('Saved on this device');
+    } catch (error) {
+      setEntries({});
+      console.error('Failed to load local moods', error);
+      setSyncStatus(`Sync failed: ${error.code || error.message || 'load-failed'}`);
+    } finally {
+      setLoading(false);
+    }
+    return undefined;
   }, [authReady, user, year, month]);
 
   useEffect(() => {
