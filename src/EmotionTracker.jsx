@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { getRedirectResult, onAuthStateChanged, signInWithRedirect, signOut } from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase';
 import BlackBoxCard from './BlackBoxCard';
@@ -108,6 +108,7 @@ export default function EmotionTracker() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [syncStatus, setSyncStatus] = useState('Local mode');
   const [selectedDay, setSelectedDay] = useState(null);
   const [exporting, setExporting] = useState(false);
@@ -119,32 +120,10 @@ export default function EmotionTracker() {
   const isCurrentMonth = year === today.getFullYear() && month === today.getMonth();
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-  useEffect(() => {
-    let cancelled = false;
-    let unsubscribe;
-
-    (async () => {
-      try {
-        await getRedirectResult(auth);
-      } catch (e) {
-        console.error('Google redirect sign-in failed', e);
-        if (!cancelled) {
-          setSyncStatus(`Sync failed: ${e.code || e.message || 'auth/redirect-failed'}`);
-        }
-      } finally {
-        if (cancelled) return;
-        unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-          setUser(nextUser);
-          setAuthReady(true);
-        });
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (unsubscribe) unsubscribe();
-    };
-  }, []);
+  useEffect(() => onAuthStateChanged(auth, (nextUser) => {
+    setUser(nextUser);
+    setAuthReady(true);
+  }), []);
 
   useEffect(() => {
     if (!authReady) return undefined;
@@ -256,18 +235,33 @@ export default function EmotionTracker() {
   }, [selectedDay]);
 
   const signIn = useCallback(async () => {
+    setAuthError('');
     setAuthBusy(true);
     try {
-      await signInWithRedirect(auth, googleProvider);
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      console.error('Google sign-in failed', error);
+      const messages = {
+        'auth/popup-blocked': 'Allow pop-ups for this site, then try again.',
+        'auth/popup-closed-by-user': 'The Google sign-in window closed. Try again when ready.',
+        'auth/unauthorized-domain': 'Google sign-in is unavailable on this URL. This domain must be authorized in Firebase.',
+        'auth/operation-not-allowed': 'Google sign-in must be enabled in Firebase.',
+        'auth/network-request-failed': 'Check your connection and try again.',
+      };
+      setAuthError(messages[error.code] || 'Google sign-in failed. Please try again.');
     } finally {
       setAuthBusy(false);
     }
   }, []);
 
   const signOutUser = useCallback(async () => {
+    setAuthError('');
     setAuthBusy(true);
     try {
       await signOut(auth);
+    } catch (error) {
+      console.error('Sign-out failed', error);
+      setAuthError('Unable to sign out. Please try again.');
     } finally {
       setAuthBusy(false);
     }
@@ -358,268 +352,234 @@ export default function EmotionTracker() {
   const bandWidth = CHART_W / Math.max(total - 1, 1);
 
   return (
-    <div style={styles.page}>
-      <style>{`
-        .et-root, .et-root * { font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif; box-sizing: border-box; }
-        .et-nav-btn { transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease; }
-        .et-nav-btn:hover { background: #FFFFFF; color: #000000; }
-        .et-nav-btn:active { transform: scale(0.9); }
-        .et-nav-btn:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
-        .et-fade { transition: opacity 0.3s ease; }
-        .et-chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 10px 2px; scrollbar-width: thin; }
-        .et-chip-row::-webkit-scrollbar { height: 4px; }
-        .et-chip-row::-webkit-scrollbar-thumb { background: #333333; }
-        .et-chip { flex: 0 0 auto; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; cursor: pointer; transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
-        .et-chip:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
-        .et-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 3px; border-radius: 0; background: #333333; outline: none; }
-        .et-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; border: 3px solid #000000; box-shadow: 0 0 0 1.5px #FFFFFF; cursor: pointer; }
-        .et-slider::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; border: 3px solid #000000; box-shadow: 0 0 0 1.5px #FFFFFF; cursor: pointer; }
-        .et-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1.5px #FFFFFF, 0 0 0 5px rgba(255,255,255,0.25); }
-        .et-export-btn { transition: background 0.15s ease, color 0.15s ease; }
-        .et-export-btn:hover:not(:disabled), .et-login-btn:hover:not(:disabled) { background: #FFFFFF; color: #000000; }
-        .et-export-btn:disabled, .et-login-btn:disabled { opacity: 0.5; cursor: default; }
-        .et-export-btn:focus-visible, .et-login-btn:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
-        .et-clear-btn:hover { opacity: 0.6; }
-        .et-close-btn:hover { opacity: 0.5; }
-        .et-close-btn:focus-visible, .et-clear-btn:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
-        @media (prefers-reduced-motion: reduce) {
-          .et-root * { transition: none !important; }
-        }
-      `}</style>
-      <div className="et-root" style={styles.card}>
-        <div style={styles.header}>
-          <div>
-            <div style={styles.eyebrow}>Emotion Tracker</div>
-            <div style={styles.title}>{MONTH_NAMES[month]} {year}</div>
-          </div>
-          <div style={styles.navGroup}>
-            <button className="et-login-btn" style={styles.loginBtn} onClick={user ? signOutUser : signIn} disabled={!authReady || authBusy}>
-              {user ? 'SIGN OUT' : 'GOOGLE LOGIN'}
-            </button>
-            <button className="et-nav-btn" style={styles.navBtn} onClick={goPrev} aria-label="Previous month">‹</button>
-            <button className="et-nav-btn" style={styles.navBtn} onClick={goNext} aria-label="Next month">›</button>
-          </div>
+    <div className="life-shell">
+      <header className="life-topbar">
+        <div className="life-brand">
+          <span className="life-mark" aria-hidden="true">✳</span>
+          <span>Life OS</span>
         </div>
-
-        <div style={styles.statsRow}>
-          <span>
-            <span>{loggedCount}/{total} DAYS LOGGED</span>
-            {avg && <span style={{ marginLeft: 14 }}>AVG {avg}</span>}
-            <span style={{ marginLeft: 14 }}>{syncStatus}</span>
-          </span>
-          <button
-            className="et-export-btn"
-            style={styles.exportBtn}
-            onClick={exportPNG}
-            disabled={exporting}
-          >
-            {exporting ? 'EXPORTING…' : 'EXPORT PNG'}
+        <div className="life-account">
+          <span className="life-status" role="status">{syncStatus}</span>
+          <button className="et-login-btn" onClick={user ? signOutUser : signIn} disabled={!authReady || authBusy}>
+            {authBusy ? 'Please wait…' : user ? 'Sign out' : 'Sign in with Google'}
           </button>
         </div>
+      </header>
 
-        <div className="et-fade" style={{ opacity: loading ? 0.35 : 1 }}>
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${VB_W} ${VB_H}`}
-            style={styles.svg}
-            preserveAspectRatio="xMidYMid meet"
-          >
-            {selectedX !== null && (
-              <rect
-                x={selectedX - bandWidth / 2} y={PAD_T}
-                width={bandWidth} height={CHART_H}
-                fill="#1A1A1A"
-              />
-            )}
+      <main className="et-root">
+        {authError && <p className="life-error" role="alert">{authError}</p>}
+        <header className="life-intro">
+          <div>
+            <h1>Emotion Tracker</h1>
+            <p>Track how you feel and reflect on your month.</p>
+          </div>
+          <button className="et-export-btn" onClick={exportPNG} disabled={exporting}>
+            {exporting ? 'Exporting…' : 'Export PNG'}
+          </button>
+        </header>
 
-            {days.map(d => (
-              <line
-                key={`v${d}`}
-                x1={xForDay(d, total)} x2={xForDay(d, total)}
-                y1={PAD_T} y2={PAD_T + CHART_H}
-                stroke="#FFFFFF" strokeOpacity={0.08}
-              />
-            ))}
-
-            {Array.from({ length: 10 }, (_, i) => i + 1).map(r => (
-              <g key={r}>
-                <line
-                  x1={PAD_L} x2={VB_W - PAD_R}
-                  y1={yForRating(r)} y2={yForRating(r)}
-                  stroke="#FFFFFF" strokeOpacity={r === 1 || r === 10 ? 0.25 : 0.08}
-                />
-                <text x={PAD_L - 10} y={yForRating(r) + 3} textAnchor="end" style={styles.axisLabel}>{r}</text>
-              </g>
-            ))}
-
-            <rect x={PAD_L} y={PAD_T} width={CHART_W} height={CHART_H} fill="none" stroke="#FFFFFF" strokeWidth={1.5} />
-
-            {isCurrentMonth && (
-              <line
-                x1={xForDay(today.getDate(), total)} x2={xForDay(today.getDate(), total)}
-                y1={PAD_T} y2={PAD_T + CHART_H}
-                stroke="#FFFFFF" strokeWidth={1} strokeDasharray="2 3"
-              />
-            )}
-
-            {selectedX !== null && selectedY !== null && (
-              <>
-                <line x1={PAD_L} x2={selectedX} y1={selectedY} y2={selectedY} stroke="#FFFFFF" strokeWidth={1} strokeDasharray="2 3" />
-                <line x1={selectedX} x2={selectedX} y1={selectedY} y2={PAD_T + CHART_H} stroke="#FFFFFF" strokeWidth={1} strokeDasharray="2 3" />
-              </>
-            )}
-
-            {segments.map((seg, i) => {
-              const points = seg.map(d => ({ x: xForDay(d, total), y: yForRating(entryRating(entries[d])) }));
-              if (points.length < 2) return null;
-              return (
-                <path
-                  key={`area${i}`}
-                  d={buildAreaPath(points)}
-                  fill="#FFFFFF"
-                  fillOpacity={0.12}
-                  stroke="none"
-                />
-              );
-            })}
-
-            {segments.map((seg, i) => (
-              <path
-                key={i}
-                d={buildSmoothPath(seg.map(d => ({ x: xForDay(d, total), y: yForRating(entryRating(entries[d])) })))}
-                fill="none" stroke="#FFFFFF" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
-              />
-            ))}
-
-            {tickDays.map(d => (
-              <text key={d} x={xForDay(d, total)} y={VB_H - PAD_B + 20} textAnchor="middle" style={styles.axisLabel}>{d}</text>
-            ))}
-
-            {days.map(d => {
-              const hasEntry = entries[d] !== undefined;
-              const y = hasEntry ? yForRating(entryRating(entries[d])) : PAD_T + CHART_H;
-              const isSelected = selectedDay === d;
-              return (
-                <circle
-                  key={d}
-                  cx={xForDay(d, total)} cy={y}
-                  r={isSelected ? 6.5 : hasEntry ? 4 : 3}
-                  fill={hasEntry ? '#FFFFFF' : '#000000'}
-                  stroke="#FFFFFF"
-                  strokeWidth={hasEntry ? 0 : 1.5}
-                />
-              );
-            })}
-
-            {selectedX !== null && selectedY !== null && (
-              <g>
-                <rect x={selectedX - 14} y={selectedY - 28} width={28} height={20} rx={3} fill="#FFFFFF" />
-                <text x={selectedX} y={selectedY - 14} textAnchor="middle" style={styles.chipLabel}>
-                  {entryRating(entries[selectedDay])}
-                </text>
-              </g>
-            )}
-
-          </svg>
-        </div>
-
-        <div style={styles.pickerLabel}>CHOOSE A DAY</div>
-        <div className="et-chip-row">
-          {days.map(d => {
-            const hasEntry = entries[d] !== undefined;
-            const isSelected = selectedDay === d;
-            let chipStyle = styles.chipBase;
-            if (isSelected) chipStyle = { ...chipStyle, ...styles.chipSelected };
-            else if (hasEntry) chipStyle = { ...chipStyle, ...styles.chipLogged };
-            else chipStyle = { ...chipStyle, ...styles.chipEmpty };
-            return (
-              <button
-                key={d}
-                ref={el => { chipRefs.current[d] = el; }}
-                className="et-chip"
-                style={chipStyle}
-                onClick={() => selectDay(d)}
-                aria-label={`Day ${d}${hasEntry ? `, rated ${entryRating(entries[d])}` : ', not logged'}`}
+        <div className="life-dashboard">
+          <section className="life-card life-trend" aria-labelledby="month-heading">
+            <header className="life-card-header">
+              <div>
+                <p className="life-label">Monthly trend</p>
+                <h2 id="month-heading">{MONTH_NAMES[month]} {year}</h2>
+              </div>
+              <div className="life-month-nav">
+                <button className="et-nav-btn" onClick={goPrev} aria-label="Previous month">‹</button>
+                <button className="et-nav-btn" onClick={goNext} aria-label="Next month">›</button>
+              </div>
+            </header>
+            <div className="et-fade" style={{ opacity: loading ? 0.35 : 1 }}>
+              <svg
+                ref={svgRef}
+                viewBox={`0 0 ${VB_W} ${VB_H}`}
+                className="life-chart"
+                role="img"
+                aria-label={`Emotion ratings for ${MONTH_NAMES[month]} ${year}`}
+                preserveAspectRatio="xMidYMid meet"
               >
-                {d}
-              </button>
-            );
-          })}
-        </div>
+                <defs>
+                  <linearGradient id="mood-area" x2="0%" y2="100%">
+                    <stop stopColor="#a6f4d1" stopOpacity="0.24" />
+                    <stop offset="1" stopColor="#a6f4d1" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {selectedX !== null && (
+                  <rect
+                    x={selectedX - bandWidth / 2} y={PAD_T}
+                    width={bandWidth} height={CHART_H}
+                    fill="#202d2a"
+                  />
+                )}
 
-        <div style={styles.panel}>
-          {selectedDay === null ? (
-            <div style={styles.panelPlaceholder}>Choose a day above</div>
-          ) : (
-            <div>
-              <div style={styles.panelHeader}>
-                <span style={styles.panelDay}>DAY {selectedDay}</span>
-                <button className="et-close-btn" style={styles.closeBtn} onClick={() => setSelectedDay(null)} aria-label="Close">×</button>
-              </div>
-              <div style={styles.sliderRow}>
-                <input
-                  type="range" min={1} max={10} step={1}
-                  className="et-slider"
-                  value={entryRating(entries[selectedDay]) ?? 5}
-                  onChange={handleSliderChange}
-                  aria-label={`Emotion rating for day ${selectedDay}`}
-                />
-                <span style={styles.ratingNum}>{entryRating(entries[selectedDay]) ?? '–'}</span>
-              </div>
-              <textarea
-                style={styles.noteInput}
-                value={entries[selectedDay]?.note || ''}
-                onChange={handleNoteChange}
-                maxLength={200}
-                placeholder={entries[selectedDay] === undefined ? "Set a rating to add a note" : "Optional note (200 characters max)"}
-                disabled={entries[selectedDay] === undefined}
-                aria-label={`Optional note for day ${selectedDay}`}
-              />
-              <div style={styles.noteCount}>{(entries[selectedDay]?.note || '').length}/200</div>
-              {entries[selectedDay] !== undefined && (
-                <button className="et-clear-btn" style={styles.clearBtn} onClick={clearSelected}>Clear entry</button>
-              )}
+                {days.map(d => (
+                  <line
+                    key={`v${d}`}
+                    x1={xForDay(d, total)} x2={xForDay(d, total)}
+                    y1={PAD_T} y2={PAD_T + CHART_H}
+                    stroke="#FFFFFF" strokeOpacity={0.08}
+                  />
+                ))}
+
+                {Array.from({ length: 10 }, (_, i) => i + 1).map(r => (
+                  <g key={r}>
+                    <line
+                      x1={PAD_L} x2={VB_W - PAD_R}
+                      y1={yForRating(r)} y2={yForRating(r)}
+                      stroke="#FFFFFF" strokeOpacity={r === 1 || r === 10 ? 0.25 : 0.08}
+                    />
+                    <text x={PAD_L - 10} y={yForRating(r) + 3} textAnchor="end" style={styles.axisLabel}>{r}</text>
+                  </g>
+                ))}
+
+                <rect x={PAD_L} y={PAD_T} width={CHART_W} height={CHART_H} fill="none" stroke="#475451" strokeWidth={1} />
+
+                {isCurrentMonth && (
+                  <line
+                    x1={xForDay(today.getDate(), total)} x2={xForDay(today.getDate(), total)}
+                    y1={PAD_T} y2={PAD_T + CHART_H}
+                    stroke="#FFFFFF" strokeWidth={1} strokeDasharray="2 3"
+                  />
+                )}
+
+                {selectedX !== null && selectedY !== null && (
+                  <>
+                    <line x1={PAD_L} x2={selectedX} y1={selectedY} y2={selectedY} stroke="#FFFFFF" strokeWidth={1} strokeDasharray="2 3" />
+                    <line x1={selectedX} x2={selectedX} y1={selectedY} y2={PAD_T + CHART_H} stroke="#FFFFFF" strokeWidth={1} strokeDasharray="2 3" />
+                  </>
+                )}
+
+                {segments.map((seg, i) => {
+                  const points = seg.map(d => ({ x: xForDay(d, total), y: yForRating(entryRating(entries[d])) }));
+                  if (points.length < 2) return null;
+                  return (
+                    <path
+                      key={`area${i}`}
+                      d={buildAreaPath(points)}
+                      fill="url(#mood-area)"
+                      stroke="none"
+                    />
+                  );
+                })}
+
+                {segments.map((seg, i) => (
+                  <path
+                    key={i}
+                    d={buildSmoothPath(seg.map(d => ({ x: xForDay(d, total), y: yForRating(entryRating(entries[d])) })))}
+                    fill="none" stroke="#a6f4d1" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
+                  />
+                ))}
+
+                {tickDays.map(d => (
+                  <text key={d} x={xForDay(d, total)} y={VB_H - PAD_B + 20} textAnchor="middle" style={styles.axisLabel}>{d}</text>
+                ))}
+
+                {days.map(d => {
+                  const hasEntry = entries[d] !== undefined;
+                  const y = hasEntry ? yForRating(entryRating(entries[d])) : PAD_T + CHART_H;
+                  const isSelected = selectedDay === d;
+                  return (
+                    <circle
+                      key={d}
+                      cx={xForDay(d, total)} cy={y}
+                      r={isSelected ? 6.5 : hasEntry ? 4 : 3}
+                      fill={hasEntry ? '#a6f4d1' : '#171e20'}
+                      stroke={isSelected ? "#a6f4d1" : "#637773"}
+                      strokeWidth={hasEntry ? 0 : 1.5}
+                    />
+                  );
+                })}
+
+                {selectedX !== null && selectedY !== null && (
+                  <g>
+                    <rect x={selectedX - 14} y={selectedY - 28} width={28} height={20} rx={5} fill="#a6f4d1" />
+                    <text x={selectedX} y={selectedY - 14} textAnchor="middle" style={styles.chipLabel}>
+                      {entryRating(entries[selectedDay])}
+                    </text>
+                  </g>
+                )}
+
+              </svg>
             </div>
-          )}
-        </div>
 
-        <BlackBoxCard
-          enabled={Boolean(isCurrentMonth && entries[today.getDate()] !== undefined)}
-          todayKey={todayKey}
-        />
-      </div>
+            <div className="life-label life-day-label">Choose a day</div>
+            <div className="et-chip-row">
+              {days.map(d => {
+                const hasEntry = entries[d] !== undefined;
+                const isSelected = selectedDay === d;
+                return (
+                  <button
+                    key={d}
+                    ref={el => { chipRefs.current[d] = el; }}
+                    className="et-chip"
+                    data-logged={hasEntry}
+                    aria-pressed={isSelected}
+                    aria-current={isCurrentMonth && d === today.getDate() ? "date" : undefined}
+                    onClick={() => selectDay(d)}
+                    aria-label={`Day ${d}${hasEntry ? `, rated ${entryRating(entries[d])}` : ', not logged'}`}
+                  >
+                    {d}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          <aside className="life-aside">
+            <section className="life-card life-summary" aria-label="Monthly summary">
+              <div><strong>{loading ? '—' : loggedCount}<small> / {total}</small></strong><span>Days logged</span></div>
+              <div><strong>{loading ? '—' : avg ?? '—'}<small> / 10</small></strong><span>Average mood</span></div>
+            </section>
+
+            <section className="life-card life-editor" aria-labelledby="check-in-heading">
+              <h2 id="check-in-heading">Daily check-in</h2>
+              {selectedDay === null ? (
+                <div className="life-placeholder">Choose a day to record a rating or add a note.</div>
+              ) : (
+                <div>
+                  <div className="life-editor-header">
+                    <span className="life-label">{MONTH_NAMES[month]} {selectedDay}</span>
+                    <button className="et-close-btn" onClick={() => setSelectedDay(null)} aria-label="Close">×</button>
+                  </div>
+                  <div className="life-rating">
+                    <input
+                      type="range" min={1} max={10} step={1}
+                      className="et-slider"
+                      value={entryRating(entries[selectedDay]) ?? 5}
+                      onChange={handleSliderChange}
+                      aria-label={`Emotion rating for day ${selectedDay}`}
+                    />
+                    <span className="life-rating-value">{entryRating(entries[selectedDay]) ?? '–'}</span>
+                  </div>
+                  <textarea
+                    className="life-note"
+                    value={entries[selectedDay]?.note || ''}
+                    onChange={handleNoteChange}
+                    maxLength={200}
+                    placeholder={entries[selectedDay] === undefined ? "Set a rating to add a note" : "Optional note (200 characters max)"}
+                    disabled={entries[selectedDay] === undefined}
+                    aria-label={`Optional note for day ${selectedDay}`}
+                  />
+                  <div className="life-note-count">{(entries[selectedDay]?.note || '').length}/200</div>
+                  {entries[selectedDay] !== undefined && (
+                    <button className="et-clear-btn" onClick={clearSelected}>Clear entry</button>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <BlackBoxCard
+              enabled={Boolean(isCurrentMonth && entries[today.getDate()] !== undefined)}
+              todayKey={todayKey}
+            />
+          </aside>
+        </div>
+      </main>
     </div>
   );
 }
 
 const styles = {
-  page: { minHeight: '100vh', background: '#000000', display: 'flex', justifyContent: 'center', padding: '32px 16px' },
-  card: { width: '100%', maxWidth: 640 },
-  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 6 },
-  eyebrow: { fontSize: 12, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#FFFFFF', marginBottom: 4, fontWeight: 600 },
-  title: { fontSize: 28, fontWeight: 700, color: '#FFFFFF', letterSpacing: '-0.02em' },
-  navGroup: { display: 'flex', gap: 8, alignItems: 'center' },
-  navBtn: { width: 34, height: 34, borderRadius: 0, border: '1.5px solid #FFFFFF', background: 'transparent', fontSize: 18, color: '#FFFFFF', cursor: 'pointer' },
-  statsRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, letterSpacing: '0.06em', color: '#FFFFFF', marginBottom: 18, fontWeight: 500 },
-  exportBtn: { fontSize: 10, letterSpacing: '0.08em', fontWeight: 600, color: '#FFFFFF', background: 'transparent', border: '1.5px solid #FFFFFF', borderRadius: 0, padding: '6px 10px', cursor: 'pointer' },
-  loginBtn: { fontSize: 10, letterSpacing: '0.08em', fontWeight: 700, color: '#FFFFFF', background: 'transparent', border: '1.5px solid #FFFFFF', borderRadius: 0, padding: '9px 10px', cursor: 'pointer' },
-  svg: { width: '100%', height: 'auto', display: 'block' },
-  axisLabel: { fontSize: 10, fill: '#8C8C8C', fontWeight: 500 },
-  chipLabel: { fontSize: 11, fill: '#000000', fontWeight: 700 },
-  pickerLabel: { fontSize: 11, letterSpacing: '0.1em', color: '#8C8C8C', fontWeight: 600, marginTop: 14, marginBottom: 4 },
-  chipBase: { borderRadius: 0, borderWidth: '1.5px', borderStyle: 'solid' },
-  chipSelected: { background: '#FFFFFF', color: '#000000', borderColor: '#FFFFFF' },
-  chipLogged: { background: 'rgba(255,255,255,0.12)', color: '#FFFFFF', borderColor: '#FFFFFF' },
-  chipEmpty: { background: 'transparent', color: 'rgba(255,255,255,0.4)', borderColor: 'rgba(255,255,255,0.25)' },
-  hint: { fontSize: 12, color: '#8C8C8C', textAlign: 'center', marginTop: 10, marginBottom: 18 },
-  panel: { border: '1.5px solid #FFFFFF', borderRadius: 0, padding: 20, background: 'transparent', marginTop: 6 },
-  panelPlaceholder: { fontSize: 13, color: '#8C8C8C', textAlign: 'center' },
-  panelHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  panelDay: { fontSize: 13, fontWeight: 700, color: '#FFFFFF', letterSpacing: '0.06em' },
-  closeBtn: { border: 'none', background: 'none', fontSize: 20, color: '#FFFFFF', cursor: 'pointer', lineHeight: 1 },
-  sliderRow: { display: 'flex', alignItems: 'center', gap: 16 },
-  ratingNum: { fontSize: 24, fontWeight: 700, color: '#FFFFFF', minWidth: 26, textAlign: 'right' },
-  noteInput: { width: '100%', minHeight: 70, marginTop: 16, border: '1.5px solid #FFFFFF', borderRadius: 0, padding: 10, background: 'transparent', color: '#FFFFFF', fontSize: 13, resize: 'vertical', outline: 'none' },
-  noteCount: { marginTop: 6, fontSize: 11, color: '#8C8C8C', textAlign: 'right' },
-  clearBtn: { marginTop: 12, border: 'none', background: 'none', fontSize: 12, color: '#FFFFFF', textDecoration: 'underline', cursor: 'pointer', padding: 0 },
+  axisLabel: { fontSize: 13, fill: '#a6b4b1', fontWeight: 500, fontFamily: 'system-ui, sans-serif' },
+  chipLabel: { fontSize: 12, fill: '#10241b', fontWeight: 700, fontFamily: 'system-ui, sans-serif' },
 };
