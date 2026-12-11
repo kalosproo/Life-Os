@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase';
 import BlackBoxCard from './BlackBoxCard';
 
@@ -108,7 +108,7 @@ export default function EmotionTracker() {
   const svgRef = useRef(null);
   const chipRefs = useRef({});
   const editorRef = useRef(null);
-  const hasUserEditedRef = useRef(false);
+  const dirtyDaysRef = useRef(new Set());
 
   const total = daysInMonth(year, month);
   const isCurrentMonth = year === today.getFullYear() && month === today.getMonth();
@@ -124,7 +124,7 @@ export default function EmotionTracker() {
     let cancelled = false;
     setLoading(true);
     setSelectedDay(null);
-    hasUserEditedRef.current = false;
+    dirtyDaysRef.current = new Set();
     (async () => {
       try {
         if (user) {
@@ -154,24 +154,30 @@ export default function EmotionTracker() {
   }, [authReady, user, year, month]);
 
   useEffect(() => {
-    if (loading || !authReady || !hasUserEditedRef.current) return undefined;
+    const dirtyDays = dirtyDaysRef.current;
+    if (loading || !authReady || !dirtyDays.size) return undefined;
     const data = normalizeEntries(entries);
     const handle = setTimeout(async () => {
+      const daysToSave = [...dirtyDays];
+      dirtyDays.clear();
       try {
         if (user) {
           setSyncStatus('Syncing…');
           await setDoc(doc(db, 'users', user.uid, 'emotionMonths', monthKey(year, month)), {
-            entries: data,
+            entries: Object.fromEntries(daysToSave.map(day => [day, data[day] ?? deleteField()])),
             updatedAt: serverTimestamp(),
           }, { merge: true });
-          setSyncStatus('Synced ✓');
+          if (dirtyDays === dirtyDaysRef.current && !dirtyDays.size) setSyncStatus('Synced ✓');
         } else {
           window.localStorage.setItem(localMonthKey(year, month), JSON.stringify(data));
           setSyncStatus('Saved on this device');
         }
       } catch (e) {
         console.error('Failed to sync emotion month to Firestore', e);
-        setSyncStatus(`Sync failed: ${e.code || e.message || 'unknown-error'}`);
+        if (dirtyDays === dirtyDaysRef.current) {
+          daysToSave.forEach(day => dirtyDays.add(day));
+          setSyncStatus(`Sync failed: ${e.code || e.message || 'unknown-error'}`);
+        }
       }
     }, 350);
     return () => clearTimeout(handle);
@@ -212,7 +218,7 @@ export default function EmotionTracker() {
   const handleSliderChange = useCallback((e) => {
     if (selectedDay === null) return;
     const rating = Number(e.target.value);
-    hasUserEditedRef.current = true;
+    dirtyDaysRef.current.add(selectedDay);
     setEntries(prev => ({
       ...prev,
       [selectedDay]: { rating, note: prev[selectedDay]?.note || '' },
@@ -222,9 +228,9 @@ export default function EmotionTracker() {
   const handleNoteChange = useCallback((e) => {
     if (selectedDay === null) return;
     const note = e.target.value.slice(0, 200);
+    dirtyDaysRef.current.add(selectedDay);
     setEntries(prev => {
       if (prev[selectedDay] === undefined) return prev;
-      hasUserEditedRef.current = true;
       return {
         ...prev,
         [selectedDay]: { rating: prev[selectedDay].rating, note },
@@ -267,7 +273,7 @@ export default function EmotionTracker() {
 
   const clearSelected = useCallback(() => {
     if (selectedDay === null) return;
-    hasUserEditedRef.current = true;
+    dirtyDaysRef.current.add(selectedDay);
     setEntries(prev => {
       const copy = { ...prev };
       delete copy[selectedDay];
